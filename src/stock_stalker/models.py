@@ -55,6 +55,9 @@ class TickerQuote:
     error: str | None = None
     coverage_start: datetime | None = None
     window_truncated: bool = False
+    # Change columns measured from a later start than their label implies
+    # (history begins after it, e.g. a recent IPO). Rendered with '*'.
+    truncated_labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -71,6 +71,31 @@ def normalize_ticker(ticker: str) -> str:
     return ticker.strip().upper()
 
 
+TICKER_MAX_LEN = 12
+
+
+def is_valid_ticker(symbol: str) -> bool:
+    """Yahoo-style symbols: letters/digits with '.', '-' and '='.
+
+    Covers equities (AAPL, BRK-B), exchange suffixes (VOD.L, MEGACPO.MX),
+    crypto (BTC-USD), futures/FX (ES=F, EURUSD=X) and indices, which carry
+    a single leading '^' (^GSPC).
+    """
+    if not symbol or len(symbol) > TICKER_MAX_LEN:
+        return False
+    body = symbol.removeprefix("^")
+    if not body or body[0] in ".-=":
+        return False
+    return all(c.isalnum() or c in ".-=" for c in body)
+
+
+def validate_ticker(ticker: str) -> str:
+    symbol = normalize_ticker(ticker)
+    if not is_valid_ticker(symbol):
+        raise ValueError(f"invalid ticker {ticker!r}")
+    return symbol
+
+
 def normalize_theme_name(name: str) -> str:
     return name.strip().upper()
 
@@ -127,9 +152,7 @@ def parse_theme_spec(spec: str) -> tuple[list[str], list[str]]:
     members: list[str] = []
     for raw in raw_members:
         symbol = normalize_ticker(raw)
-        if not symbol or len(symbol) > 12:
-            raise ValueError(f"invalid ticker {raw!r} in theme spec {spec!r}")
-        if not all(c.isalnum() or c in ".-" for c in symbol):
+        if not is_valid_ticker(symbol):
             raise ValueError(f"invalid ticker {raw!r} in theme spec {spec!r}")
         if symbol not in members:
             members.append(symbol)
@@ -193,9 +216,7 @@ class ThemeRepository:
                 members: list[str] = []
                 for raw in raw_members:
                     symbol = normalize_ticker(str(raw))
-                    if not symbol or len(symbol) > 12:
-                        continue
-                    if not all(c.isalnum() or c in ".-" for c in symbol):
+                    if not is_valid_ticker(symbol):
                         continue
                     # Enforce single membership on load: first theme wins.
                     if symbol not in members and not any(

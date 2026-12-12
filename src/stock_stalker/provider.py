@@ -1,3 +1,4 @@
+import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -7,6 +8,16 @@ from typing import Any
 # "10y", "max") are fetched through the well-supported `start` argument
 # instead of relying on undocumented custom-period parsing.
 _START_YEARS: dict[str, int] = {"15y": 15, "20y": 20, "25y": 25}
+
+
+def _quiet_yfinance() -> None:
+    """Silence yfinance's per-ticker "possibly delisted" log lines.
+
+    They go to stderr through logging's last-resort handler and would repeat
+    on every --watch tick; failed tickers are already explained in the
+    table's footnotes.
+    """
+    logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 
 class YFinanceProvider:
@@ -65,6 +76,10 @@ class YFinanceProvider:
         years = _START_YEARS.get(period)
         if years is not None:
             return {"start": YFinanceProvider._years_ago(years)}
+        if period == "ytd":
+            # Reach into December so the previous year's last session (the
+            # YTD base) is part of the window.
+            return {"start": f"{datetime.now().year - 1}-12-01"}
         return {"period": period}
 
     @staticmethod
@@ -79,6 +94,7 @@ class YFinanceProvider:
     def _batch_download(self, tickers: list[str], period: str) -> dict[str, Any]:
         import yfinance as yf  # type: ignore[import-not-found]
 
+        _quiet_yfinance()
         frame: Any = yf.download(
             tickers if len(tickers) > 1 else tickers[0],
             auto_adjust=True,
@@ -128,6 +144,7 @@ class YFinanceProvider:
     def _download_one(self, ticker: str, period: str) -> Any:
         import yfinance as yf  # type: ignore[import-not-found]
 
+        _quiet_yfinance()
         return yf.download(
             ticker,
             auto_adjust=True,

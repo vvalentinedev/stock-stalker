@@ -25,7 +25,8 @@ from .models import TickerQuote
 from .repository import data_dir_override, write_atomic
 
 APP_NAME = "Stock Stalker"
-CACHE_VERSION = 1
+# v2: per-column truncation and calendar-based lookbacks/YTD base.
+CACHE_VERSION = 2
 
 # Local exchange hours treated as "possibly trading". Wide on purpose: no
 # major exchange's regular session (plus data delay) runs outside 04:00-18:00
@@ -64,7 +65,9 @@ def next_session_open(local: datetime) -> date | None:
     return day
 
 
-def market_profile(hist: Any, tz_name: str | None) -> tuple[str | None, bool]:
+def market_profile(
+    hist: Any, tz_name: str | None, symbol: str = ""
+) -> tuple[str | None, bool]:
     """(exchange timezone name, trades_24_7) for a ticker.
 
     ``tz_name`` comes from the provider: batched downloads drop timezone info
@@ -75,6 +78,9 @@ def market_profile(hist: Any, tz_name: str | None) -> tuple[str | None, bool]:
         tz = getattr(index, "tz", None)
         tz_name = str(tz) if tz is not None else None
     always_open = tz_name is None or tz_name.upper() in {"UTC", "GMT", "ETC/UTC"}
+    # Futures (ES=F) and FX (EURUSD=X) trade nearly around the clock on
+    # weekdays, so evenings are not a closed window for them.
+    always_open = always_open or "=" in symbol
     if not always_open and index is not None:
         dayofweek = getattr(index, "dayofweek", None)
         if dayofweek is not None:
@@ -128,6 +134,9 @@ class QuoteCache:
                     datetime.fromisoformat(coverage) if coverage else None
                 ),
                 window_truncated=bool(entry.get("window_truncated", False)),
+                truncated_labels=tuple(
+                    str(x) for x in entry.get("truncated_labels", [])
+                ),
             )
         except (KeyError, TypeError, ValueError, AttributeError):
             return None
@@ -166,7 +175,7 @@ class QuoteCache:
     ) -> None:
         if quote.error is not None:
             return  # never cache failures; retry them next run
-        tz_name, always_open = market_profile(hist, tz_name)
+        tz_name, always_open = market_profile(hist, tz_name, quote.symbol)
         now = now or datetime.now(timezone.utc)
         self._load()[self._key(quote.symbol, period)] = {
             "fetched_at": now.isoformat(),
@@ -176,6 +185,7 @@ class QuoteCache:
                 quote.coverage_start.isoformat() if quote.coverage_start else None
             ),
             "window_truncated": quote.window_truncated,
+            "truncated_labels": list(quote.truncated_labels),
             "tz": tz_name,
             "always_open": always_open,
         }

@@ -1,3 +1,4 @@
+import calendar
 from bisect import bisect_left
 from datetime import datetime, timedelta
 from typing import Any
@@ -18,11 +19,13 @@ from .repository import (
     normalize_ticker,
     split_theme_path,
     validate_theme_path,
+    validate_ticker,
 )
 
 __all__ = ["PERIOD_LABELS", "VALID_PERIODS", "Core", "Period"]
 
-TRADING_DAYS: dict[str, int] = {"5d": 5, "1mo": 21, "1y": 252}
+# Session-counted lookbacks; longer columns are measured by calendar date.
+TRADING_DAYS: dict[str, int] = {"5d": 5}
 
 PERIOD_YEARS: dict[str, int] = {
     "1y": 1,
@@ -232,6 +235,7 @@ class Core:
         return self.get_quotes()
 
     def set_ticker_list(self, tickers: list[str]) -> list[str]:
+        tickers = [self._validate_ticker(t) for t in tickers if str(t).strip()]
         self._tickers = self._repository.save(tickers)
         return list(self._tickers)
 
@@ -310,51 +314,94 @@ class Core:
         except (KeyError, IndexError, ValueError):
             return TickerQuote(symbol=symbol, average=float("nan"), error="no data")
         changes: dict[str, float] = {}
+        limited: list[str] = []
         for label in PERIOD_LABELS[period]:
             try:
-                ref_idx = self._reference_index(
-                    hist, label, period, last_idx, now, length
+                ref_idx, is_limited = self._reference(
+                    hist, label, period, last_idx, now
                 )
+                if is_limited and ref_idx >= last_idx:
+                    # No history before the latest bar (e.g. IPO'd today):
+                    # a 0.00% change would be invented, so show N/A.
+                    continue
                 ref = self._row_average(hist, ref_idx)
                 changes[label] = self._pct_change(current, ref)
             except (KeyError, IndexError, ValueError, ZeroDivisionError):
                 continue
-        coverage_start, truncated = self._coverage(hist, period, now)
+            if is_limited:
+                limited.append(label)
         return TickerQuote(
             symbol=symbol,
             average=current,
             changes=changes,
-            coverage_start=coverage_start,
-            window_truncated=truncated,
+            coverage_start=self._history_start(hist),
+            window_truncated=period in limited,
+            truncated_labels=tuple(limited),
         )
 
-    def _coverage(
-        self, hist: object, period: str, now: datetime
-    ) -> tuple[datetime | None, bool]:
+    def _reference(
+        self, hist: object, label: str, period: str, last_idx: int, now: datetime
+    ) -> tuple[int, bool]:
+        """(reference row for ``label``'s change, whether history is too short).
+
+        * ytd: the previous year's last session (the standard YTD base).
+        * the selected period: the first row of the fetched window.
+        * 5d: five sessions back (trading days, as Yahoo defines it).
+        * 1mo and year columns: the first row on/after the calendar date, so
+          24/7 assets (crypto) and sparse histories are measured correctly.
+        """
+        if label == "ytd":
+            return self._ytd_reference(hist, last_idx, now)
+        if label == period:
+            return 0, self._window_limited(hist, period, now)
+        lookback = TRADING_DAYS.get(label)
+        if lookback is not None:
+            if last_idx >= lookback:
+                return last_idx - lookback, False
+            return 0, True
+        expected = self._label_start(label, now)
+        if expected is None:
+            return 0, False
+        # Daily bars are stamped at midnight: compare dates, not time of day,
+        # or "1mo ago" at 18:00 would skip that day's bar.
+        expected = expected.replace(hour=0, minute=0, second=0, microsecond=0)
+        start = self._history_start(hist)
+        idx = self._first_index_on_or_after(hist, expected, last_idx)
+        return idx, start is not None and start > expected
+
+    def _history_start(self, hist: object) -> datetime | None:
         index = getattr(hist, "index", None)
         if index is None or len(index) == 0:
-            return None, False
-        start = self._as_naive_datetime(index[0])
-        if start is None:
-            return None, False
-        expected = self._window_expected_start(period, now)
-        truncated = expected is not None and start > expected + COVERAGE_TOLERANCE
-        return start, truncated
-
-    def _window_expected_start(
-        self, period: str, now: datetime
-    ) -> datetime | None:
-        if period == "max":
             return None
-        if period == "ytd":
+        return self._as_naive_datetime(index[0])
+
+    def _window_limited(self, hist: object, period: str, now: datetime) -> bool:
+        """Selected window starts noticeably after where it should (young ticker).
+
+        The tolerance absorbs weekends/holidays at the window's first day.
+        """
+        if period == "max":
+            return False
+        start = self._history_start(hist)
+        expected = self._label_start(period, now)
+        return (
+            start is not None
+            and expected is not None
+            and start > expected + COVERAGE_TOLERANCE
+        )
+
+    @classmethod
+    def _label_start(cls, label: str, now: datetime) -> datetime | None:
+        """Calendar date a change column measures from, or None (max)."""
+        if label == "ytd":
             return datetime(now.year, 1, 1)
-        if period == "5d":
+        if label == "5d":
             return now - timedelta(days=7)
-        if period == "1mo":
-            return now - timedelta(days=31)
-        years = PERIOD_YEARS.get(period)
+        if label == "1mo":
+            return cls._months_ago(now, 1)
+        years = PERIOD_YEARS.get(label)
         if years is not None:
-            return self._years_ago(now, years)
+            return cls._years_ago(now, years)
         return None
 
     @staticmethod
@@ -363,6 +410,14 @@ class Core:
             return now.replace(year=now.year - years)
         except ValueError:
             return now.replace(year=now.year - years, day=28)
+
+    @staticmethod
+    def _months_ago(now: datetime, months: int) -> datetime:
+        month_index = now.year * 12 + (now.month - 1) - months
+        year, month = divmod(month_index, 12)
+        month += 1
+        last_day = calendar.monthrange(year, month)[1]
+        return now.replace(year=year, month=month, day=min(now.day, last_day))
 
     @staticmethod
     def _as_naive_datetime(value: object) -> datetime | None:
@@ -382,37 +437,19 @@ class Core:
                 continue
         return -1
 
-    def _reference_index(
-        self,
-        hist: object,
-        label: str,
-        period: str,
-        last_idx: int,
-        now: datetime,
-        length: int,
+    def _first_index_on_or_after(
+        self, hist: object, expected: datetime, last_idx: int
     ) -> int:
-        if label == period:
-            return 0
-        if label == "ytd":
-            return self._ytd_start_index(hist, last_idx, now)
-        lookback = TRADING_DAYS.get(label)
-        if lookback is not None:
-            return max(0, last_idx - lookback)
-        years = PERIOD_YEARS.get(label)
-        if years is not None:
-            return self._dated_reference_index(hist, years, last_idx, now)
-        return 0
+        """First row dated on/after ``expected``; ``last_idx`` if none is.
 
-    def _dated_reference_index(
-        self, hist: object, years: int, last_idx: int, now: datetime
-    ) -> int:
-        expected = self._years_ago(now, years)
+        No row on/after the date means nothing traded since (e.g. a halted
+        stock), so the latest bar is the reference and the change is 0.
+        """
         index = getattr(hist, "index", None)
         if index is None:
             return 0
-        # The index is sorted ascending, so binary search finds the first row
-        # on/after ``expected`` in O(log n) element reads. A linear scan here
-        # dominated runtime for long windows (~16k rows per ticker on "max").
+        # The index is sorted ascending, so binary search finds the row in
+        # O(log n) element reads; a linear scan dominated long windows.
         try:
             pos = bisect_left(
                 range(last_idx + 1),
@@ -420,26 +457,38 @@ class Core:
                 key=lambda i: self._as_naive_datetime(index[i]),
             )
         except TypeError:  # non-datetime entries: fall back to a scan
-            for i in range(last_idx + 1):
-                when = self._as_naive_datetime(index[i])
-                if when is not None and when >= expected:
-                    return i
-            return 0
-        return pos if pos <= last_idx else 0
+            pos = next(
+                (
+                    i
+                    for i in range(last_idx + 1)
+                    if (when := self._as_naive_datetime(index[i])) is not None
+                    and when >= expected
+                ),
+                last_idx + 1,
+            )
+        return min(pos, last_idx)
 
-    def _ytd_start_index(self, hist: object, last_idx: int, now: datetime) -> int:
+    def _ytd_reference(
+        self, hist: object, last_idx: int, now: datetime
+    ) -> tuple[int, bool]:
+        """Previous year's last session; limited if the data starts this year."""
+
         def year_of(i: int) -> int:
             ts = index[i]
             return ts.year if hasattr(ts, "year") else int(str(ts)[:4])
 
         try:
             index = hist.index  # type: ignore[union-attr]
-            pos = bisect_left(range(last_idx + 1), now.year, key=year_of)
-            if pos <= last_idx:
-                return pos
+            first_this_year = bisect_left(range(last_idx + 1), now.year, key=year_of)
         except (IndexError, AttributeError, ValueError, TypeError):
-            pass
-        return 0
+            return 0, False
+        if first_this_year > last_idx:
+            # No session this year yet (Jan 1 holiday, first days of January):
+            # nothing has changed year-to-date.
+            return last_idx, False
+        if first_this_year == 0:
+            return 0, True  # listed this year: no prior-year close to compare
+        return first_this_year - 1, False
 
     def _row_average(self, hist: Any, idx: int) -> float:
         import math
@@ -494,12 +543,7 @@ class Core:
 
     @staticmethod
     def _validate_ticker(ticker: str) -> str:
-        symbol = normalize_ticker(ticker)
-        if not symbol or len(symbol) > 12:
-            raise ValueError(f"invalid ticker {ticker!r}")
-        if not all(c.isalnum() or c in ".-" for c in symbol):
-            raise ValueError(f"invalid ticker {ticker!r}")
-        return symbol
+        return validate_ticker(ticker)
 
     def _get_ticker_list_dir(self) -> object:
         return self._repository.path

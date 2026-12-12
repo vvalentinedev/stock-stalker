@@ -7,8 +7,8 @@ from .models import VALID_PERIODS, TickerQuote
 from .repository import (
     THEME_PATH_SEP,
     format_theme_path,
-    normalize_ticker,
     parse_theme_spec,
+    validate_ticker,
 )
 
 
@@ -157,9 +157,10 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.peek is not None:
         # One-shot lookup that never touches the persisted list.
-        # Placeholder uses the normalized symbol; Core.get_quote()
-        # validates the ticker when fetching.
-        peek_symbol = normalize_ticker(args.peek)
+        try:
+            peek_symbol = validate_ticker(args.peek)
+        except ValueError as exc:
+            parser.error(str(exc))
 
         def _peek_quotes() -> list[TickerQuote]:
             return [my_core.get_quote(peek_symbol)]
@@ -180,14 +181,17 @@ def main(argv: list[str] | None = None) -> None:
             print("\nStopping Stock Stalker...")
         return
 
-    if args.newlist is not None:
-        my_core.set_ticker_list(list(args.newlist))
-    elif args.newlist_append is not None:
-        for ticker in args.newlist_append:
-            my_core.append_item_to_ticker_list(ticker)
-    elif args.newlist_remove is not None:
-        for ticker in args.newlist_remove:
-            my_core.remove_item_from_ticker_list(ticker)
+    try:
+        if args.newlist is not None:
+            my_core.set_ticker_list(list(args.newlist))
+        elif args.newlist_append is not None:
+            for ticker in args.newlist_append:
+                my_core.append_item_to_ticker_list(ticker)
+        elif args.newlist_remove is not None:
+            for ticker in args.newlist_remove:
+                my_core.remove_item_from_ticker_list(ticker)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     if args.theme_clear:
         my_core.clear_themes()

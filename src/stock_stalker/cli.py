@@ -40,6 +40,26 @@ def _utf8_stream(stream: TextIO) -> TextIO:
     return stream
 
 
+def format_price(value: float) -> str:
+    """Two decimals normally; enough decimals for sub-dollar and sub-penny
+    prices (e.g. SHIB-USD at 0.0000123) to keep 3 significant digits."""
+    magnitude = abs(value)
+    if magnitude >= 1 or magnitude == 0:
+        return f"{value:.2f}"
+    decimals = min(10, max(2, -math.floor(math.log10(magnitude)) + 2))
+    return f"{value:.{decimals}f}"
+
+
+def no_data_hint(symbol: str) -> str:
+    """Explain a symbol Yahoo returned nothing for, with a fix if obvious."""
+    base, dot, suffix = symbol.rpartition(".")
+    if dot and base and len(suffix) == 1 and base.isalpha():
+        # Share classes are written with '-' on Yahoo (BRK.B -> BRK-B).
+        # Exchange suffixes look alike (VOD.L), so only suggest, never rewrite.
+        return f"no data; for a share class try {base}-{suffix}"
+    return "no data; possibly delisted, renamed or a mistyped symbol"
+
+
 def _iter_quotes(groups: list[ThemeGroup]):
     for group in groups:
         yield from group.quotes
@@ -231,7 +251,7 @@ class TableRenderer:
             return cells
         cells = [
             Text(symbol_text, style="bold"),
-            Text(f"{quote.average:.2f}", justify="right"),
+            Text(format_price(quote.average), justify="right"),
         ]
         for label in labels:
             value = quote.changes.get(label)
@@ -240,7 +260,7 @@ class TableRenderer:
             else:
                 style = "green" if value >= 0 else "red"
                 text = f"{value:.2f}%"
-                if (
+                if label in quote.truncated_labels or (
                     period is not None
                     and label == period
                     and quote.window_truncated
@@ -294,9 +314,12 @@ class CLI:
     def _print_footnotes(self, quotes: list[TickerQuote]) -> None:
         for quote in quotes:
             if quote.error is not None:
-                self._console.print(
-                    f"{quote.symbol}: N/A ({quote.error})", style="dim"
+                reason = (
+                    no_data_hint(quote.symbol)
+                    if quote.error == "no data"
+                    else quote.error
                 )
+                self._console.print(f"{quote.symbol}: N/A ({reason})", style="dim")
                 continue
             if quote.coverage_start is None:
                 continue
@@ -305,9 +328,16 @@ class CLI:
                 self._console.print(
                     f"{quote.symbol}: history available since {when}", style="dim"
                 )
-            elif quote.window_truncated:
+            else:
+                limited = list(quote.truncated_labels)
+                if quote.window_truncated and self.period not in limited:
+                    limited.append(self.period)
+                if not limited:
+                    continue
+                columns = ", ".join(limited)
+                plural = "windows" if len(limited) > 1 else "window"
                 self._console.print(
-                    f"{quote.symbol}: {self.period} window limited to available "
+                    f"{quote.symbol}: {columns} {plural} limited to available "
                     f"history since {when}",
                     style="dim",
                 )
