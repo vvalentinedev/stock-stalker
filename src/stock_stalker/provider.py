@@ -27,7 +27,7 @@ class YFinanceProvider:
                 return data
         try:
             data = self._batch_download(tickers, period)
-        except Exception:
+        except Exception:  # noqa: BLE001 - any batch failure falls back
             data = self._threaded_download(tickers, period)
         self._cache[key] = (now, data)
         return data
@@ -56,7 +56,7 @@ class YFinanceProvider:
             import yfinance as yf  # type: ignore[import-not-found]
 
             tz = yf.Ticker(ticker)._get_ticker_tz(timeout=10)
-        except Exception:
+        except Exception:  # noqa: BLE001 - private API, may change any time
             return None
         return tz if isinstance(tz, str) and tz else None
 

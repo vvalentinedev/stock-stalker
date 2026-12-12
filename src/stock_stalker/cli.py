@@ -16,7 +16,6 @@ from .models import (
     TickerQuote,
 )
 
-
 CLASSIC_BOX = box.Box(
     "----\n  | \n----\n  | \n    \n    \n  | \n----\n",
     ascii=True,

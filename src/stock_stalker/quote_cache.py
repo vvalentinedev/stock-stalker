@@ -145,7 +145,9 @@ class QuoteCache:
             from zoneinfo import ZoneInfo
 
             tz = ZoneInfo(tz_name)
-        except Exception:  # unknown zone / no tz database: be safe
+        except (KeyError, ValueError, OSError):
+            # ZoneInfoNotFoundError (a KeyError) covers unknown zones and a
+            # missing tz database (no tzdata on Windows): be safe, refetch.
             return False
         window = next_session_open(fetched.astimezone(tz))
         return window is not None and window == next_session_open(

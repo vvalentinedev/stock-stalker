@@ -1,9 +1,9 @@
 from datetime import date, datetime, timedelta, timezone
 
+from test_core import FakeHist, make_core
+
 from stock_stalker.models import TickerQuote
 from stock_stalker.quote_cache import QuoteCache, next_session_open
-
-from test_core import FakeHist, make_core
 
 NY = "America/New_York"
 UTC = timezone.utc

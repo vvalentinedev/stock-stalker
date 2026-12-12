@@ -20,7 +20,7 @@ from .repository import (
     validate_theme_path,
 )
 
-__all__ = ["Core", "PERIOD_LABELS", "VALID_PERIODS", "Period"]
+__all__ = ["PERIOD_LABELS", "VALID_PERIODS", "Core", "Period"]
 
 TRADING_DAYS: dict[str, int] = {"5d": 5, "1mo": 21, "1y": 252}
 
