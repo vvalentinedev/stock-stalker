@@ -11,6 +11,7 @@ from .models import (
     TickerQuote,
 )
 from .provider import YFinanceProvider
+from .quote_cache import QuoteCache
 from .repository import (
     ThemeRepository,
     TickerRepository,
@@ -43,11 +44,20 @@ class Core:
         repository: TickerRepository | None = None,
         provider: YFinanceProvider | None = None,
         theme_repository: ThemeRepository | None = None,
+        quote_cache: QuoteCache | None = None,
+        cache_ttl: float = 60.0,
+        use_cache: bool = True,
     ):
+        """``cache_ttl`` bounds how long a quote is reused while its market
+        may be trading (both in memory and on disk). ``use_cache=False``
+        forces a fetch but still refreshes the disk cache with the result.
+        """
         self._validate_period(period)
         self._period: Period = period
         self._repository = repository or TickerRepository()
-        self._provider = provider or YFinanceProvider()
+        self._provider = provider or YFinanceProvider(cache_ttl=int(cache_ttl))
+        self._quote_cache = quote_cache or QuoteCache(ttl=cache_ttl)
+        self._use_cache = use_cache
         self._tickers: list[str] = self._repository.load()
         self._theme_repository = theme_repository or ThemeRepository()
         self._themes: dict[str, list[str]] = self._prune_themes(
@@ -187,12 +197,33 @@ class Core:
     def get_quotes(self) -> list[TickerQuote]:
         if not self._tickers:
             return []
-        now = datetime.now()
-        histories = self._provider.fetch(self._tickers, self._period)
-        return [
-            self._build_quote(symbol, histories.get(symbol), self._period, now)
+        quotes = {
+            symbol: quote
             for symbol in self._tickers
-        ]
+            if (quote := self._cached_quote(symbol)) is not None
+        }
+        missing = [t for t in self._tickers if t not in quotes]
+        if missing:
+            now = datetime.now()
+            histories = self._provider.fetch(missing, self._period)
+            for symbol in missing:
+                hist = histories.get(symbol)
+                quote = self._build_quote(symbol, hist, self._period, now)
+                self._remember(quote, hist)
+                quotes[symbol] = quote
+            self._quote_cache.save()
+        return [quotes[symbol] for symbol in self._tickers]
+
+    def _cached_quote(self, symbol: str) -> TickerQuote | None:
+        if not self._use_cache:
+            return None
+        return self._quote_cache.get(symbol, self._period)
+
+    def _remember(self, quote: TickerQuote, hist: object) -> None:
+        if quote.error is None:
+            self._quote_cache.put(
+                quote, self._period, hist, self._provider.timezone(quote.symbol)
+            )
 
     def get_ticker_list(self) -> list[TickerQuote]:
         return self.get_quotes()
@@ -242,12 +273,14 @@ class Core:
     def get_quote(self, ticker: str) -> TickerQuote:
         """Fetch a one-shot quote for a single ticker without touching the saved list."""
         symbol = self._validate_ticker(ticker)
-        return self._build_quote(
-            symbol,
-            self._provider.fetch_one(symbol, self._period),
-            self._period,
-            datetime.now(),
-        )
+        cached = self._cached_quote(symbol)
+        if cached is not None:
+            return cached
+        hist = self._provider.fetch_one(symbol, self._period)
+        quote = self._build_quote(symbol, hist, self._period, datetime.now())
+        self._remember(quote, hist)
+        self._quote_cache.save()
+        return quote
 
     def _fetch_single_ticker(self, ticker: str) -> TickerQuote:
         return self.get_quote(ticker)

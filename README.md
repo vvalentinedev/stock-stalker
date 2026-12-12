@@ -8,7 +8,8 @@ Monitor your favorite stocks from the terminal. Data is fetched from Yahoo Finan
 
 - One-shot or continuous (`--watch`) monitoring
 - Tracks average of High/Low per day, plus % changes for `5d`, `1mo`, `ytd`, `1y`, `5y` depending on `--period`
-- Batched `yfinance` download with threaded fallback + 60s cache
+- Batched `yfinance` download with threaded fallback
+- Persistent quote cache: repeat runs within 60s, or while a ticker's exchange is closed (evenings/weekends), skip the network entirely (`--refresh` to bypass)
 - Classic ASCII or `--modern` table style, with loading placeholder and color-coded gains/losses
 
 ## Installation
@@ -69,8 +70,11 @@ All flags (see `stock-stalker --help`):
 | `--interval SECONDS` | Refresh interval for `--watch` (default: `60`, must be > 0) |
 | `--watch, --continuous` | Refresh continuously (default: run once) |
 | `--modern` | Use modern table style (default: classic ASCII) |
+| `--refresh` | Ignore cached quotes and fetch fresh data |
 
 Tickers are normalized to uppercase, de-duplicated, and validated (`A-Z`, `.`, `-`, max 12 chars). The list persists to `my_stock_list.csv` in the platform user-data dir (e.g. `~/.local/share/Stock Stalker/` on Linux).
+
+Computed quotes are cached in the platform user-cache dir (`quotes.json`, e.g. `~/.cache/Stock Stalker/` on Linux). A cached quote is reused for up to 60s, or for as long as the ticker's exchange stays closed since it was fetched (after 18:00 / before 04:00 exchange-local time, and weekends). 24/7 assets such as crypto are always refetched, and exchange holidays are treated as open. In `--watch` mode the reuse window is kept below `--interval`, so every tick refreshes.
 
 ## Examples
 

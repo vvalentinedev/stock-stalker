@@ -44,6 +44,23 @@ class YFinanceProvider:
         return frame
 
     @staticmethod
+    def timezone(ticker: str) -> str | None:
+        """Exchange timezone (e.g. ``America/New_York``), or None if unknown.
+
+        Batched downloads return a timezone-naive index, but yfinance keeps a
+        local ticker->timezone cache populated by those downloads, so this is
+        a ~1 ms lookup. It is a private API: any failure degrades to None,
+        which only disables the closed-market cache rule for that ticker.
+        """
+        try:
+            import yfinance as yf  # type: ignore[import-not-found]
+
+            tz = yf.Ticker(ticker)._get_ticker_tz(timeout=10)
+        except Exception:
+            return None
+        return tz if isinstance(tz, str) and tz else None
+
+    @staticmethod
     def _window_kwargs(period: str) -> dict[str, str]:
         years = _START_YEARS.get(period)
         if years is not None:

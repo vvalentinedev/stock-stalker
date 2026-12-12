@@ -332,7 +332,7 @@ def test_newlist_replaces_persisted_tickers(tmp_path, monkeypatch):
     monkeypatch.setattr(
         main_module.Core,
         "__init__",
-        lambda self, period="1y", repository=None, provider=None: (
+        lambda self, period="1y", repository=None, provider=None, **kw: (
             setattr(self, "_period", period)
             or setattr(self, "_tickers", repo.load())
             or setattr(self, "_repository", repo)

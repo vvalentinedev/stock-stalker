@@ -90,6 +90,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="refresh continuously every --interval seconds (default: run once)",
     )
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="ignore cached quotes and fetch fresh data",
+    )
     return parser
 
 
@@ -102,10 +107,23 @@ def _positive_int(value: str) -> int:
     return parsed
 
 
+def _cache_ttl(watch: bool, interval: int) -> float:
+    """Reuse window for quotes while a market may be trading.
+
+    In watch mode it must stay below the refresh interval, otherwise a tick
+    would redraw cached data and silently skip a refresh.
+    """
+    return min(60.0, interval / 2) if watch else 60.0
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
-    my_core = Core(period=args.period)
+    my_core = Core(
+        period=args.period,
+        cache_ttl=_cache_ttl(args.watch, args.interval),
+        use_cache=not args.refresh,
+    )
 
     cli = CLI(
         interval=args.interval,
