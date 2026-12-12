@@ -509,3 +509,15 @@ def test_utf8_stream_leaves_utf8_alone():
     stream = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="strict")
     _utf8_stream(stream)
     assert stream.errors == "strict"
+
+
+def test_default_storage_is_isolated_from_user_data(tmp_path):
+    """Guard: a Core built without injected repositories must not touch the
+    real user-data dir (it once wiped the user's themes.json)."""
+    from stock_stalker import repository
+
+    core = Core(period="1y", provider=FakeProvider({}))
+    assert core._repository.path.parent == tmp_path
+    assert core._theme_repository.path.parent == tmp_path
+    assert core._quote_cache.path.parent == tmp_path
+    assert repository.default_themes_path().parent == tmp_path
