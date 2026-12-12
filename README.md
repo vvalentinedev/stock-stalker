@@ -7,7 +7,8 @@ Monitor your favorite stocks from the terminal. Data is fetched from Yahoo Finan
 ## Features
 
 - One-shot or continuous (`--watch`) monitoring
-- Tracks average of High/Low per day, plus % changes for `5d`, `1mo`, `ytd`, `1y`, `5y` depending on `--period`
+- Tracks average of High/Low per day, plus % changes for the `--period` window alongside the `5d`/`1mo`/`ytd`/`1y`/`5y` ladder (longer windows keep `5y` and add their own column)
+- Windows longer than a ticker's history (up to IPO) are marked with `*` and reported below the table
 - Batched `yfinance` download with threaded fallback
 - Persistent quote cache: repeat runs within 60s, or while a ticker's exchange is closed (evenings/weekends), skip the network entirely (`--refresh` to bypass)
 - Classic ASCII or `--modern` table style, with loading placeholder and color-coded gains/losses
@@ -47,9 +48,18 @@ stock-stalker --newlist AAPL NVDA MSFT
 stock-stalker --newlist-append MSFT TSLA
 stock-stalker --newlist-remove GOOG
 
-# Choose history window (5d, 1mo, ytd, 1y, 5y)
+# Group tickers into themes and (nested) subthemes
+stock-stalker --theme "TECH:NVDA,MSFT"
+stock-stalker --theme "TECH:FAANG:GOOG,META" --theme "BANK:JPM,BAC"
+stock-stalker --theme-append "TECH:FAANG:AAPL"   # create or extend a subtheme
+stock-stalker --theme-append "TECH:MSFT"         # add to a top-level theme
+stock-stalker --theme-list
+
+# Choose history window (5d, 1mo, ytd, 1y, 2y, 5y, 10y, 15y, 20y, 25y, max)
 stock-stalker --period 1mo
 stock-stalker --period ytd
+stock-stalker --period 25y   # capped at IPO for younger tickers
+stock-stalker --period max   # all available history
 
 # Refresh continuously every 30s (default interval: 60s)
 stock-stalker --watch --interval 30
@@ -66,7 +76,11 @@ All flags (see `stock-stalker --help`):
 | `--newlist TICKER [...]` | Replace the tracked ticker list |
 | `--newlist-append TICKER [...]` | Add tickers to the tracked list |
 | `--newlist-remove TICKER [...]` | Remove tickers from the tracked list |
-| `--period {5d,1mo,ytd,1y,5y}` | Price history window used for changes (default: `1y`) |
+| `--theme "NAME[:SUB]:TICKER,..."` | Create/replace a theme or nested subtheme (repeatable; empty members deletes, e.g. `--theme "TECH:"`) |
+| `--theme-append "NAME[:SUB]:TICKER,..."` | Add tickers to a theme/subtheme, creating it if missing (repeatable) |
+| `--theme-clear` | Delete all themes |
+| `--theme-list` | List persisted themes and exit (no fetch) |
+| `--period {5d,1mo,ytd,1y,2y,5y,10y,15y,20y,25y,max}` | Price history window used for changes (default: `1y`) |
 | `--interval SECONDS` | Refresh interval for `--watch` (default: `60`, must be > 0) |
 | `--watch, --continuous` | Refresh continuously (default: run once) |
 | `--modern` | Use modern table style (default: classic ASCII) |
@@ -75,6 +89,8 @@ All flags (see `stock-stalker --help`):
 Tickers are normalized to uppercase, de-duplicated, and validated (`A-Z`, `.`, `-`, max 12 chars). The list persists to `my_stock_list.csv` in the platform user-data dir (e.g. `~/.local/share/Stock Stalker/` on Linux).
 
 Computed quotes are cached in the platform user-cache dir (`quotes.json`, e.g. `~/.cache/Stock Stalker/` on Linux). A cached quote is reused for up to 60s, or for as long as the ticker's exchange stays closed since it was fetched (after 18:00 / before 04:00 exchange-local time, and weekends). 24/7 assets such as crypto are always refetched, and exchange holidays are treated as open. In `--watch` mode the reuse window is kept below `--interval`, so every tick refreshes.
+
+Themes persist to `themes.json` in the same directory. A theme path uses `:` to nest subfolders (`TECH:FAANG:GOOG`), and each ticker may belong to only one theme/subtheme (adding it elsewhere moves it).
 
 ## Examples
 

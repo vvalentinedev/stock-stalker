@@ -4,7 +4,12 @@ import time
 from .cli import CLI
 from .core import Core
 from .models import VALID_PERIODS, TickerQuote
-from .repository import normalize_ticker, parse_theme_spec
+from .repository import (
+    THEME_PATH_SEP,
+    format_theme_path,
+    normalize_ticker,
+    parse_theme_spec,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -17,6 +22,8 @@ def build_parser() -> argparse.ArgumentParser:
         "  stock-stalker --newlist-remove GOOG\n"
         "  stock-stalker --theme \"TECH:AAPL,NVDA,GOOG\"\n"
         "  stock-stalker --theme \"TECH:AAPL,NVDA\" --theme \"BANK:JPM,BAC\"\n"
+        "  stock-stalker --theme \"TECH:FAANG:GOOG,NVDA\"\n"
+        "  stock-stalker --theme-append \"TECH:MSFT\"\n"
         "  stock-stalker --theme-list\n"
         "  stock-stalker --theme-clear\n"
         "  stock-stalker --peek GOOG\n"
@@ -52,8 +59,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--theme",
         action="append",
         default=None,
-        metavar='"NAME:AAPL,NVDA,..."',
-        help='create/replace theme NAME with given tickers (repeatable; empty members deletes, e.g. --theme "TECH:")',
+        metavar='"NAME[:SUB]:AAPL,NVDA,..."',
+        help='create/replace theme (or subtheme) with given tickers (repeatable; empty members deletes, e.g. --theme "TECH:")',
+    )
+    parser.add_argument(
+        "--theme-append",
+        action="append",
+        default=None,
+        metavar='"NAME[:SUB]:AAPL,NVDA,..."',
+        help="add tickers to an existing theme/subtheme, creating it if missing (repeatable)",
     )
     parser.add_argument(
         "--theme-clear",
@@ -133,8 +147,13 @@ def main(argv: list[str] | None = None) -> None:
         watch=args.watch,
     )
 
-    if args.peek is not None and (args.theme or args.theme_clear or args.theme_list):
-        parser.error("--peek cannot be combined with --theme/--theme-clear/--theme-list")
+    if args.peek is not None and (
+        args.theme or args.theme_append or args.theme_clear or args.theme_list
+    ):
+        parser.error(
+            "--peek cannot be combined with "
+            "--theme/--theme-append/--theme-clear/--theme-list"
+        )
 
     if args.peek is not None:
         # One-shot lookup that never touches the persisted list.
@@ -173,28 +192,40 @@ def main(argv: list[str] | None = None) -> None:
     if args.theme_clear:
         my_core.clear_themes()
 
-    if args.theme:
-        parsed: list[tuple[str, list[str]]] = []
-        for spec in args.theme:
+    if args.theme or args.theme_append:
+        # (path, members, append) specs: replacements first, then appends.
+        specs: list[tuple[list[str], list[str], bool]] = []
+        for raw in args.theme or []:
             try:
-                parsed.append(parse_theme_spec(spec))
+                path, members = parse_theme_spec(raw)
             except ValueError as exc:
                 parser.error(str(exc))
-        # A ticker may belong to only one theme: reject duplicates
+            specs.append((path, members, False))
+        for raw in args.theme_append or []:
+            try:
+                path, members = parse_theme_spec(raw)
+            except ValueError as exc:
+                parser.error(str(exc))
+            specs.append((path, members, True))
+        # A ticker may belong to only one theme: reject conflicting duplicates
         # across specs in a single invocation.
         seen: dict[str, str] = {}
-        for theme, members in parsed:
+        for path, members, _ in specs:
+            key = format_theme_path(path)
             for symbol in members:
-                if symbol in seen and seen[symbol] != theme:
+                if symbol in seen and seen[symbol] != key:
                     parser.error(
                         f"ticker {symbol!r} is in multiple themes "
-                        f"({seen[symbol]!r} and {theme!r}); "
+                        f"({seen[symbol]!r} and {key!r}); "
                         "a ticker may belong to only one theme"
                     )
-                seen[symbol] = theme
-        for theme, members in parsed:
+                seen[symbol] = key
+        for path, members, append in specs:
             try:
-                my_core.set_theme(theme, members)
+                if append:
+                    my_core.append_to_theme(path, members)
+                else:
+                    my_core.set_theme(path, members)
             except ValueError as exc:
                 parser.error(str(exc))
 
@@ -204,7 +235,8 @@ def main(argv: list[str] | None = None) -> None:
             print("No themes defined.")
         else:
             for name, members in themes.items():
-                print(f"{name}: {', '.join(members)}")
+                display = name.replace(THEME_PATH_SEP, ":")
+                print(f"{display}: {', '.join(members)}")
         return
 
     use_themes = bool(my_core.themes)
