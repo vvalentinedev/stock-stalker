@@ -25,13 +25,7 @@ Or with `pip`:
 pip install git+https://github.com/vvalentinedev/stock-stalker.git
 ```
 
-Or for development:
-
-```bash
-git clone https://github.com/vvalentinedev/stock-stalker.git
-cd stock-stalker
-uv sync  # or: pip install -e .[test] / pip install -e .
-```
+For development, see [Development](#development).
 
 Requires Python >= 3.10. Dependencies: `yfinance`, `pandas`, `platformdirs`, `rich`.
 
@@ -104,8 +98,21 @@ stock-stalker --period ytd --interval 30
 ## Development
 
 ```bash
-uv sync
-uv run pytest
-uv run ruff check .  # if configured
-python -m stock_stalker --help
+git clone https://github.com/vvalentinedev/stock-stalker.git
+cd stock-stalker
+uv sync                      # creates .venv with the app (editable) + dev tools
+uv run pytest                # run the test suite
+uv run ruff check .          # lint
+uv run stock-stalker --help  # run your working copy
 ```
+
+Without `uv` (pip >= 25.1 for `--group`):
+
+```bash
+python -m venv .venv
+source .venv/bin/activate    # Windows: .venv\Scripts\activate
+pip install -e . --group dev
+pytest
+```
+
+Dev tools (`pytest`, `ruff`) live in the `dev` dependency group in `pyproject.toml`; `uv sync` installs it by default and `uv.lock` pins every version.
