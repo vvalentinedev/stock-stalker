@@ -1,3 +1,4 @@
+from bisect import bisect_left
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -376,20 +377,33 @@ class Core:
         index = getattr(hist, "index", None)
         if index is None:
             return 0
-        for i in range(last_idx + 1):
-            when = self._as_naive_datetime(index[i])
-            if when is not None and when >= expected:
-                return i
-        return 0
+        # The index is sorted ascending, so binary search finds the first row
+        # on/after ``expected`` in O(log n) element reads. A linear scan here
+        # dominated runtime for long windows (~16k rows per ticker on "max").
+        try:
+            pos = bisect_left(
+                range(last_idx + 1),
+                expected,
+                key=lambda i: self._as_naive_datetime(index[i]),
+            )
+        except TypeError:  # non-datetime entries: fall back to a scan
+            for i in range(last_idx + 1):
+                when = self._as_naive_datetime(index[i])
+                if when is not None and when >= expected:
+                    return i
+            return 0
+        return pos if pos <= last_idx else 0
 
     def _ytd_start_index(self, hist: object, last_idx: int, now: datetime) -> int:
+        def year_of(i: int) -> int:
+            ts = index[i]
+            return ts.year if hasattr(ts, "year") else int(str(ts)[:4])
+
         try:
             index = hist.index  # type: ignore[union-attr]
-            for i in range(last_idx + 1):
-                ts = index[i]
-                year = ts.year if hasattr(ts, "year") else int(str(ts)[:4])
-                if year >= now.year:
-                    return i
+            pos = bisect_left(range(last_idx + 1), now.year, key=year_of)
+            if pos <= last_idx:
+                return pos
         except (IndexError, AttributeError, ValueError, TypeError):
             pass
         return 0
