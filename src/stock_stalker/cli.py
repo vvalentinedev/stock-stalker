@@ -23,6 +23,24 @@ CLASSIC_BOX = box.Box(
 )
 
 
+def _utf8_stream(stream: TextIO) -> TextIO:
+    """Switch a non-UTF-8 text stream to UTF-8 so table glyphs never crash.
+
+    On Windows, a redirected or piped stdout falls back to the ANSI codepage
+    (e.g. cp1252), which cannot encode characters such as ``▸`` and raises
+    ``UnicodeEncodeError`` mid-render. Interactive consoles are already UTF-8
+    and are left untouched.
+    """
+    encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+    reconfigure = getattr(stream, "reconfigure", None)
+    if encoding != "utf8" and reconfigure is not None:
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass
+    return stream
+
+
 def _iter_quotes(groups: list[ThemeGroup]):
     for group in groups:
         yield from group.quotes
@@ -266,7 +284,7 @@ class CLI:
         self.modern = modern
         self.watch = watch
         self._renderer = renderer or TableRenderer(modern=modern)
-        self._console = console or Console(file=output or sys.stdout)
+        self._console = console or Console(file=output or _utf8_stream(sys.stdout))
 
     def render(self, quotes: list[TickerQuote]) -> Table:
         return self._renderer.build(quotes, self.period)

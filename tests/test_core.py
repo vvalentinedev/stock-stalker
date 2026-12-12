@@ -486,3 +486,26 @@ def test_theme_append_flag_wiring(monkeypatch):
     monkeypatch.setattr(main_module.CLI, "display_live_grouped", lambda *a, **k: None)
     main_module.main(["--theme-append", "TECH:FAANG:GOOG,NVDA"])
     assert calls == [(["TECH", "FAANG"], ["GOOG", "NVDA"])]
+
+
+def test_utf8_stream_reconfigures_legacy_codepage():
+    import io
+
+    from stock_stalker.cli import _utf8_stream
+
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp1252")
+    assert _utf8_stream(stream) is stream
+    stream.write("▸ TECH")
+    stream.flush()
+    assert raw.getvalue().decode("utf-8") == "▸ TECH"
+
+
+def test_utf8_stream_leaves_utf8_alone():
+    import io
+
+    from stock_stalker.cli import _utf8_stream
+
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="strict")
+    _utf8_stream(stream)
+    assert stream.errors == "strict"
