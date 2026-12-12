@@ -85,6 +85,11 @@ Tickers are normalized to uppercase, de-duplicated, and validated (`A-Z`, `.`, `
 Computed quotes are cached in the platform user-cache dir (`quotes.json`, e.g. `~/.cache/Stock Stalker/` on Linux). A cached quote is reused for up to 60s, or for as long as the ticker's exchange stays closed since it was fetched (after 18:00 / before 04:00 exchange-local time, and weekends). 24/7 assets such as crypto are always refetched, and exchange holidays are treated as open. In `--watch` mode the reuse window is kept below `--interval`, so every tick refreshes.
 
 Themes persist to `themes.json` in the same directory. A theme path uses `:` to nest subfolders (`TECH:FAANG:GOOG`), and each ticker may belong to only one theme/subtheme (adding it elsewhere moves it).
+Theme members that are not in your ticker list are hidden, not deleted: replacing the list with `--newlist` keeps them, and they reappear once re-added. Only `--newlist-remove`, `--theme` and `--theme-clear` remove theme members.
+
+Files are written atomically, and every change keeps the previous version next to it as `my_stock_list.csv.bak` / `themes.json.bak`. To undo the last change, copy the `.bak` over the file.
+
+Set `STOCK_STALKER_DATA_DIR` to use a different data directory (ticker list, themes and cache), e.g. to keep a test setup apart from your real one.
 
 ## Examples
 
@@ -116,3 +121,12 @@ pytest
 ```
 
 Dev tools (`pytest`, `ruff`) live in the `dev` dependency group in `pyproject.toml`; `uv sync` installs it by default and `uv.lock` pins every version.
+
+Keep development runs away from your real ticker list and themes by pointing them at a scratch data dir (ignored by git):
+
+```bash
+export STOCK_STALKER_DATA_DIR="$PWD/.devdata"   # PowerShell: $env:STOCK_STALKER_DATA_DIR = "$PWD\.devdata"
+uv run stock-stalker --newlist AAPL MSFT
+```
+
+The test suite never touches real user data: `tests/conftest.py` redirects every storage path to a per-test temp dir.

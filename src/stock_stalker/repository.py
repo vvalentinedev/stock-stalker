@@ -1,4 +1,7 @@
+import contextlib
 import json
+import os
+import tempfile
 from pathlib import Path
 
 from platformdirs import user_data_dir
@@ -8,17 +11,60 @@ APP_NAME = "Stock Stalker"
 THEME_NAME_MAX_LEN = 20
 THEME_PATH_SEP = "/"
 
+# Set this to keep a separate data dir (e.g. for development) instead of the
+# platform user-data dir: STOCK_STALKER_DATA_DIR=./.devdata stock-stalker
+DATA_DIR_ENV = "STOCK_STALKER_DATA_DIR"
+
+
+def data_dir_override() -> Path | None:
+    override = os.environ.get(DATA_DIR_ENV, "").strip()
+    return Path(override).expanduser() if override else None
+
+
+def user_data_path() -> Path:
+    data_dir = data_dir_override() or Path(
+        user_data_dir(appname=APP_NAME, appauthor=False)
+    )
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return data_dir
+
 
 def default_csv_path() -> Path:
-    data_dir = Path(user_data_dir(appname=APP_NAME, appauthor=False))
-    data_dir.mkdir(parents=True, exist_ok=True)
-    return data_dir / "my_stock_list.csv"
+    return user_data_path() / "my_stock_list.csv"
 
 
 def default_themes_path() -> Path:
-    data_dir = Path(user_data_dir(appname=APP_NAME, appauthor=False))
-    data_dir.mkdir(parents=True, exist_ok=True)
-    return data_dir / "themes.json"
+    return user_data_path() / "themes.json"
+
+
+def backup_path(path: Path) -> Path:
+    return path.with_name(path.name + ".bak")
+
+
+def write_atomic(path: Path, text: str, backup: bool = True) -> None:
+    """Replace ``path`` with ``text`` without ever leaving it half-written.
+
+    Writes a temp file in the same directory and renames it over the target
+    (atomic on the same filesystem). With ``backup``, the previous non-empty
+    content is kept as ``<name>.bak`` whenever it changes, so one bad save is
+    always recoverable.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = text.encode("utf-8")
+    if backup:
+        with contextlib.suppress(OSError):
+            previous = path.read_bytes()
+            if previous and previous != data:
+                backup_path(path).write_bytes(previous)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def normalize_ticker(ticker: str) -> str:
@@ -107,8 +153,7 @@ class TickerRepository:
     def save(self, tickers: list[str]) -> list[str]:
         cleaned = [normalize_ticker(t) for t in tickers if t.strip()]
         deduped = list(dict.fromkeys(cleaned))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text("\n".join(deduped), encoding="utf-8")
+        write_atomic(self.path, "\n".join(deduped))
         return deduped
 
 
@@ -176,9 +221,8 @@ class ThemeRepository:
                     members.append(symbol)
             if members and theme not in cleaned:
                 cleaned[theme] = members
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"order": list(cleaned.keys()), "themes": cleaned}
-        self.path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        write_atomic(self.path, json.dumps(payload, indent=2))
         return cleaned
 
     @staticmethod

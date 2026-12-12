@@ -15,8 +15,6 @@ as closed. Exchange holidays count as "open", which only costs a refetch.
 """
 
 import json
-import os
-import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -24,6 +22,7 @@ from typing import Any
 from platformdirs import user_cache_dir
 
 from .models import TickerQuote
+from .repository import data_dir_override, write_atomic
 
 APP_NAME = "Stock Stalker"
 CACHE_VERSION = 1
@@ -39,6 +38,9 @@ MAX_ENTRY_AGE = timedelta(days=7)
 
 
 def default_cache_path() -> Path:
+    override = data_dir_override()
+    if override is not None:
+        return override / "cache" / "quotes.json"
     return Path(user_cache_dir(APP_NAME, appauthor=False)) / "quotes.json"
 
 
@@ -194,12 +196,7 @@ class QuoteCache:
         self._entries = kept
         payload = {"version": CACHE_VERSION, "entries": kept}
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            # Write-then-rename so a crash never leaves a half-written file.
-            fd, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(payload, fh)
-            os.replace(tmp, self.path)
+            write_atomic(self.path, json.dumps(payload), backup=False)
             self._dirty = False
         except OSError:
             pass  # caching is best-effort; never fail the run over it

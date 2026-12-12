@@ -60,9 +60,11 @@ class Core:
         self._use_cache = use_cache
         self._tickers: list[str] = self._repository.load()
         self._theme_repository = theme_repository or ThemeRepository()
-        self._themes: dict[str, list[str]] = self._prune_themes(
-            self._theme_repository.load()
-        )
+        # Persisted themes, kept as-is. Members that are not currently
+        # tracked are hidden from views but never deleted on load: startup
+        # must not write user data (an unexpected ticker list once wiped
+        # every theme this way).
+        self._themes: dict[str, list[str]] = self._theme_repository.load()
 
     @property
     def period(self) -> Period:
@@ -83,7 +85,8 @@ class Core:
 
     @property
     def themes(self) -> dict[str, list[str]]:
-        return {name: list(members) for name, members in self._themes.items()}
+        """Themes restricted to tracked tickers (empty themes omitted)."""
+        return self._visible_themes()
 
     def set_theme(
         self, path: str | list[str], tickers: list[str]
@@ -230,7 +233,6 @@ class Core:
 
     def set_ticker_list(self, tickers: list[str]) -> list[str]:
         self._tickers = self._repository.save(tickers)
-        self._themes = self._prune_themes(getattr(self, "_themes", {}))
         return list(self._tickers)
 
     def append_item_to_ticker_list(self, ticker: str) -> list[str]:
@@ -258,17 +260,15 @@ class Core:
                             del self._themes[name]
         return list(self._tickers)
 
-    def _prune_themes(self, themes: dict[str, list[str]]) -> dict[str, list[str]]:
-        """Drop theme members no longer tracked; persist if changed."""
-        pruned: dict[str, list[str]] = {}
-        for name, members in themes.items():
-            remaining = [t for t in members if t in self._tickers]
+    def _visible_themes(self) -> dict[str, list[str]]:
+        """Read-only view: drop untracked members. Never persists."""
+        tracked = set(self._tickers)
+        visible: dict[str, list[str]] = {}
+        for name, members in getattr(self, "_themes", {}).items():
+            remaining = [t for t in members if t in tracked]
             if remaining:
-                pruned[name] = remaining
-        theme_repo = getattr(self, "_theme_repository", None)
-        if pruned != themes and theme_repo is not None:
-            pruned = theme_repo.save(pruned)
-        return pruned
+                visible[name] = remaining
+        return visible
 
     def get_quote(self, ticker: str) -> TickerQuote:
         """Fetch a one-shot quote for a single ticker without touching the saved list."""

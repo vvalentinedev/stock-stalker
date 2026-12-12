@@ -19,3 +19,4 @@ venv/
 
 # Project data
 data/my_stock_list.csv
+.devdata/
