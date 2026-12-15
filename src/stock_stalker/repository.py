@@ -71,22 +71,29 @@ def normalize_ticker(ticker: str) -> str:
     return ticker.strip().upper()
 
 
-TICKER_MAX_LEN = 12
+# A sanity bound, not a Yahoo rule: real symbols run past 12 characters
+# (TLEVISACPO.MX, LIVEPOLC-1.MX) and option contracts reach ~21.
+TICKER_MAX_LEN = 32
+
+# Allowed after the first character. '&' appears in real symbols such as
+# Penoles (PE&OLES.MX); it is safe because symbols travel in URL paths,
+# never in query strings, and themes are split on ':' and ','.
+_TICKER_PUNCT = ".-=&"
 
 
 def is_valid_ticker(symbol: str) -> bool:
-    """Yahoo-style symbols: letters/digits with '.', '-' and '='.
+    """Yahoo-style symbols: letters/digits with '.', '-', '=' and '&'.
 
-    Covers equities (AAPL, BRK-B), exchange suffixes (VOD.L, MEGACPO.MX),
-    crypto (BTC-USD), futures/FX (ES=F, EURUSD=X) and indices, which carry
-    a single leading '^' (^GSPC).
+    Covers equities (AAPL, BRK-B), exchange suffixes (VOD.L, MEGACPO.MX,
+    PE&OLES.MX), crypto (BTC-USD), futures/FX (ES=F, EURUSD=X) and indices,
+    which carry a single leading '^' (^GSPC).
     """
     if not symbol or len(symbol) > TICKER_MAX_LEN:
         return False
     body = symbol.removeprefix("^")
-    if not body or body[0] in ".-=":
+    if not body or body[0] in _TICKER_PUNCT:
         return False
-    return all(c.isalnum() or c in ".-=" for c in body)
+    return all(c.isalnum() or c in _TICKER_PUNCT for c in body)
 
 
 def validate_ticker(ticker: str) -> str:

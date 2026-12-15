@@ -103,13 +103,14 @@ def test_halted_stock_month_change_is_zero(tmp_path):
 
 @pytest.mark.parametrize("symbol", [
     "AAPL", "BRK-B", "VOD.L", "MEGACPO.MX", "BTC-USD", "^GSPC", "ES=F", "EURUSD=X",
+    "TLEVISACPO.MX", "LIVEPOLC-1.MX", "PE&OLES.MX", "SPXW261218C05000000",
 ])
 def test_valid_symbols(symbol):
     assert is_valid_ticker(symbol)
 
 
 @pytest.mark.parametrize("symbol", [
-    "", "^", "=F", "^^X", "A^B", "-A", ".A", "AB$", "A B", "ABCDEFGHIJKLM",
+    "", "^", "=F", "^^X", "A^B", "-A", ".A", "AB$", "A B", "&A", "A" * 33,
 ])
 def test_invalid_symbols(symbol):
     assert not is_valid_ticker(symbol)
