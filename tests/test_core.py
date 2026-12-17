@@ -521,3 +521,20 @@ def test_default_storage_is_isolated_from_user_data(tmp_path):
     assert core._theme_repository.path.parent == tmp_path
     assert core._quote_cache.path.parent == tmp_path
     assert repository.default_themes_path().parent == tmp_path
+
+
+def test_peek_quotes_batches_and_leaves_saved_list_alone(tmp_path):
+    hist = FakeHist([10.0] * 300, [8.0] * 300)
+    core, repo, provider = make_core(
+        tmp_path, frames={"NVDA": hist, "GOOG": hist}, tickers=["AAPL"]
+    )
+    quotes = core.peek_quotes(["nvda", "GOOG", "NVDA"])
+    assert [q.symbol for q in quotes] == ["NVDA", "GOOG"]
+    assert provider.fetch_calls == 1
+    assert repo.load() == ["AAPL"]
+
+
+def test_peek_quotes_rejects_invalid_symbol(tmp_path):
+    core, _, _ = make_core(tmp_path)
+    with pytest.raises(ValueError):
+        core.peek_quotes(["NVDA", "AB$"])

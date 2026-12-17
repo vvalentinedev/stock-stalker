@@ -28,6 +28,7 @@ def build_parser() -> argparse.ArgumentParser:
         "  stock-stalker --theme-clear\n"
         "  stock-stalker --peek GOOG\n"
         "  stock-stalker --peek GOOG --period 1mo\n"
+        "  stock-stalker --peek NVDA GOOG AAPL\n"
         "  stock-stalker --period ytd --interval 30\n",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -52,8 +53,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     targets.add_argument(
         "--peek",
+        nargs="+",
         metavar="TICKER",
-        help="look up a single ticker without changing the saved list",
+        help="look up one or more tickers without changing the saved list "
+        "(space- or comma-separated)",
     )
     parser.add_argument(
         "--theme",
@@ -121,6 +124,19 @@ def _positive_int(value: str) -> int:
     return parsed
 
 
+def _parse_peek(raw: list[str]) -> list[str]:
+    """Validate --peek tokens; accepts 'A B', 'A,B' or a mix. Order kept, dupes dropped."""
+    symbols = [
+        validate_ticker(part)
+        for token in raw
+        for part in token.split(",")
+        if part.strip()
+    ]
+    if not symbols:
+        raise ValueError("--peek needs at least one ticker")
+    return list(dict.fromkeys(symbols))
+
+
 def _cache_ttl(watch: bool, interval: int) -> float:
     """Reuse window for quotes while a market may be trading.
 
@@ -158,25 +174,25 @@ def main(argv: list[str] | None = None) -> None:
     if args.peek is not None:
         # One-shot lookup that never touches the persisted list.
         try:
-            peek_symbol = validate_ticker(args.peek)
+            peek_symbols = _parse_peek(args.peek)
         except ValueError as exc:
             parser.error(str(exc))
 
         def _peek_quotes() -> list[TickerQuote]:
-            return [my_core.get_quote(peek_symbol)]
+            return my_core.peek_quotes(peek_symbols)
 
         try:
             if args.watch:
                 first = True
                 while True:
                     if first:
-                        cli.display_live([peek_symbol], _peek_quotes)
+                        cli.display_live(peek_symbols, _peek_quotes)
                         first = False
                     else:
                         cli.display_stock_data(_peek_quotes())
                     time.sleep(cli.interval)
             else:
-                cli.display_live([peek_symbol], _peek_quotes)
+                cli.display_live(peek_symbols, _peek_quotes)
         except KeyboardInterrupt:
             print("\nStopping Stock Stalker...")
         return

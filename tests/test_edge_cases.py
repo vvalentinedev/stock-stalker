@@ -181,3 +181,33 @@ def test_cache_roundtrips_truncated_labels(tmp_path):
     cache.put(q, "1y", None, "America/New_York")
     cache.save()
     assert QuoteCache(path=tmp_path / "q.json", ttl=60).get("ANT", "1y") == q
+
+
+@pytest.mark.parametrize("raw, expected", [
+    (["NVDA"], ["NVDA"]),
+    (["NVDA", "GOOG", "AAPL"], ["NVDA", "GOOG", "AAPL"]),
+    (["NVDA,GOOG", "aapl"], ["NVDA", "GOOG", "AAPL"]),
+    (["NVDA,", "nvda", "GOOG"], ["NVDA", "GOOG"]),
+])
+def test_parse_peek(raw, expected):
+    from stock_stalker.main import _parse_peek
+
+    assert _parse_peek(raw) == expected
+
+
+def test_peek_multiple_with_one_invalid_is_a_clean_error(capsys):
+    from stock_stalker.main import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["--peek", "NVDA", "AB$", "GOOG"])
+    assert exc.value.code == 2
+    assert "invalid ticker" in capsys.readouterr().err
+
+
+def test_peek_only_commas_is_a_clean_error(capsys):
+    from stock_stalker.main import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["--peek", ","])
+    assert exc.value.code == 2
+    assert "at least one ticker" in capsys.readouterr().err

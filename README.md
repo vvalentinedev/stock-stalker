@@ -5,7 +5,7 @@ Monitor your favorite Stocks from the Terminal.
 <img width="691" height="411" alt="image" src="https://github.com/user-attachments/assets/6f82a564-840e-420a-824b-7edfba847fd6" />
 
 ## Features
-- Create and manage your custom Stocks list. Organize it into Themes and Sub-themes. Use `--peek` for a quick lookup. 
+- Create and manage your custom Stocks list. Organize it into Themes and Sub-themes. Use `--peek` for a quick lookup of one or more tickers (`--peek NVDA GOOG AAPL`). 
 - One-shot mode by default, for continuous mode use the `--watch` or `--continuous` flags (plus the `--interval` flag to define the refresh period) 
 - Tracks average of High/Low per day, plus % changes for the period window (up to 1y by default, changeable with the `--period` flag).
 - Allows Stocks, ETFs, share classes (`BRK-B`), foreign listings (`VOD.L`), crypto (`BTC-USD`), indices (`^GSPC`), futures (`ES=F`) and FX (`EURUSD=X`)

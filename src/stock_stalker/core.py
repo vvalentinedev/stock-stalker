@@ -201,14 +201,22 @@ class Core:
         return groups
 
     def get_quotes(self) -> list[TickerQuote]:
-        if not self._tickers:
+        return self._quotes_for(self._tickers)
+
+    def peek_quotes(self, tickers: list[str]) -> list[TickerQuote]:
+        """Batch-fetch quotes for arbitrary tickers without touching the saved list."""
+        symbols = list(dict.fromkeys(self._validate_ticker(t) for t in tickers))
+        return self._quotes_for(symbols)
+
+    def _quotes_for(self, symbols: list[str]) -> list[TickerQuote]:
+        if not symbols:
             return []
         quotes = {
             symbol: quote
-            for symbol in self._tickers
+            for symbol in symbols
             if (quote := self._cached_quote(symbol)) is not None
         }
-        missing = [t for t in self._tickers if t not in quotes]
+        missing = [t for t in symbols if t not in quotes]
         if missing:
             now = datetime.now()
             histories = self._provider.fetch(missing, self._period)
@@ -218,7 +226,7 @@ class Core:
                 self._remember(quote, hist)
                 quotes[symbol] = quote
             self._quote_cache.save()
-        return [quotes[symbol] for symbol in self._tickers]
+        return [quotes[symbol] for symbol in symbols]
 
     def _cached_quote(self, symbol: str) -> TickerQuote | None:
         if not self._use_cache:
